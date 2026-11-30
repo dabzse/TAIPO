@@ -299,7 +299,10 @@
                         >
                             <div class="card-body p-4">
                                 <h4 class="card-title text-sm justify-between">
-                                    {{ team.name }}
+                                    <span>
+                                        {{ team.display_name || formatTeamName(team.name) }}
+                                        <span v-if="team.name !== (team.display_name || formatTeamName(team.name))" class="text-xs opacity-50 font-normal ml-1">({{ team.name }})</span>
+                                    </span>
                                     <div class="badge badge-primary badge-xs">{{ team.members }} members</div>
                                 </h4>
                                 <div class="text-[11px] opacity-70 mb-1">
@@ -451,7 +454,7 @@
                                         v-if="project.team_id"
                                         class="badge badge-info badge-xs"
                                     >
-                                        {{ project.team_name || ('Team #' + project.team_id) }}
+                                        {{ project.team_display_name || (project.team_name ? formatTeamName(project.team_name) : ('Team #' + project.team_id)) }}
                                     </span>
                                     <span v-else class="opacity-40">—</span>
                                 </td>
@@ -549,6 +552,15 @@ const dashboardData = ref<any>({
     projects: [],
     teams: []
 });
+
+const formatTeamName = (name?: string | null): string => {
+    if (!name) return '';
+    const hashIndex = name.lastIndexOf(' #');
+    if (hashIndex !== -1 && /^\d+$/.test(name.slice(hashIndex + 2))) {
+        return name.slice(0, hashIndex);
+    }
+    return name;
+};
 
 const selectedBackupFile = ref<File | null>(null);
 const importing = ref(false);
@@ -662,7 +674,7 @@ const toggleProjectActivity = async (project: any, event: any) => {
 };
 
 const exportProjectsCsv = () => {
-    if (!dashboardData.value.projects || !dashboardData.value.projects.length) return;
+    if (!dashboardData.value.projects?.length) return;
 
     const headers = ['Name', 'Team', 'Total Tasks', 'Done Tasks', 'Completion %', 'Stalled', 'Simulation Active', 'Created At'];
 

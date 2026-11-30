@@ -69,7 +69,7 @@
                                 :class="{ 'active font-bold': selectedTeam && selectedTeam.id === team.id }"
                                 @click="selectTeam(team)"
                             >
-                                {{ team.name }}
+                                {{ team.display_name || formatTeamName(team.name) }}
                             </a>
                         </li>
                     </ul>
@@ -91,7 +91,7 @@
                                 v-if="!isEditingTeamName"
                                 class="flex items-center gap-2"
                             >
-                                <h4 class="font-bold text-lg">{{ selectedTeam.name }} Members</h4>
+                                <h4 class="font-bold text-lg">{{ selectedTeam.display_name || formatTeamName(selectedTeam.name) }} Members</h4>
                                 <button
                                     @click="startEditingName"
                                     class="btn btn-ghost btn-xs"
@@ -308,11 +308,21 @@ import ConfirmationModal from './ConfirmationModal.vue';
 interface TeamItem {
     id: number;
     name: string;
+    display_name?: string;
     sim_min_feedback_sec?: number | null;
     sim_max_feedback_sec?: number | null;
     sim_min_cr_sec?: number | null;
     sim_max_cr_sec?: number | null;
 }
+
+const formatTeamName = (name?: string | null): string => {
+    if (!name) return '';
+    const hashIndex = name.lastIndexOf(' #');
+    if (hashIndex !== -1 && /^\d+$/.test(name.slice(hashIndex + 2))) {
+        return name.slice(0, hashIndex);
+    }
+    return name;
+};
 
 interface RoleItem {
     id: number;
@@ -423,7 +433,7 @@ const selectTeam = async (team: TeamItem) => {
 
 const startEditingName = () => {
     if (selectedTeam.value) {
-        editingTeamName.value = selectedTeam.value.name;
+        editingTeamName.value = selectedTeam.value.display_name || formatTeamName(selectedTeam.value.name);
         isEditingTeamName.value = true;
     }
 };

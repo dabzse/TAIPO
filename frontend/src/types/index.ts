@@ -34,6 +34,7 @@ export interface AuthUser {
     last_active_project?: string | null;
     team_id?: number | null;
     team_name?: string | null;
+    team_display_name?: string | null;
     role?: string;
 }
 
@@ -147,6 +148,7 @@ export interface ApiKeyStatusResponse {
     has_university_key?: boolean;
     team_id?: number | null;
     team_name?: string | null;
+    team_display_name?: string | null;
     github_status?: GitHubSessionStatus;
     error?: string;
 }

@@ -7,6 +7,7 @@ use Exception;
 use App\Config;
 use App\Configuration\GeminiConfig;
 use App\Service\SecurityService;
+use App\Service\TeamService;
 
 class AuthController
 {
@@ -29,9 +30,9 @@ class AuthController
         } elseif (empty($username) || empty($password)) {
             http_response_code(400);
             $error = 'Username and password are required.';
-        } elseif (strlen($username) < Config::getMinUsernameLength() || strlen($username) > 16 || !preg_match('/^\w+$/', $username)) {
+        } elseif (strlen($username) < Config::getMinUsernameLength() || strlen($username) > 16 || !preg_match('/^[a-zA-Z0-9_-]+$/', $username)) {
             http_response_code(400);
-            $error = 'Invalid username format (' . Config::getMinUsernameLength() . '-16 letters/numbers/underscore).';
+            $error = 'Invalid username format (' . Config::getMinUsernameLength() . '-16 letters/numbers/underscore/hyphen).';
         } elseif (strlen($password) < Config::getMinPasswordLength() || strlen($password) > 31) {
             http_response_code(400);
             $error = 'Password must be between ' . Config::getMinPasswordLength() . ' and 31 characters long.';
@@ -604,7 +605,7 @@ class AuthController
             ");
             $stmt->execute([':user_id' => $userId]);
             $team = $stmt->fetch(PDO::FETCH_ASSOC);
-            return $team ? ['id' => (int)$team['id'], 'name' => (string)$team['name']] : null;
+            return $team ? ['id' => (int)$team['id'], 'name' => TeamService::getDisplayName((string)$team['name'])] : null;
         } catch (Exception $e) {
             return null;
         }

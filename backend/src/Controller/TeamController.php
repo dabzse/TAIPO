@@ -15,21 +15,43 @@ class TeamController
         $this->teamService = $teamService;
     }
 
-    private function requireInstructor(): void
+    private function requireAuth(): int
     {
-        if (empty($_SESSION['is_instructor'])) {
-            header(Config::APP_JSON, true, 403);
-            echo json_encode(['success' => false, 'error' => 'Unauthorized. Instructor access required.']);
+        if (empty($_SESSION['user_id'])) {
+            header(Config::APP_JSON, true, 401);
+            echo json_encode(['success' => false, 'error' => 'Authentication required.']);
             exit;
+        }
+        return (int)$_SESSION['user_id'];
+    }
+
+    private function isInstructor(): bool
+    {
+        return !empty($_SESSION['is_instructor']);
+    }
+
+    private function isTeamMember(int $teamId, int $userId): bool
+    {
+        if ($this->isInstructor()) {
+            return true;
+        }
+        try {
+            return $this->teamService->getUserRoleInTeam($userId, $teamId) !== null;
+        } catch (Exception $e) {
+            return false;
         }
     }
 
     public function handleListTeams(): void
     {
-        $this->requireInstructor();
+        $currentUserId = $this->requireAuth();
         header(Config::APP_JSON);
         try {
-            $teams = $this->teamService->listTeams();
+            if ($this->isInstructor()) {
+                $teams = $this->teamService->listTeams();
+            } else {
+                $teams = $this->teamService->listUserTeams($currentUserId);
+            }
             echo json_encode(['success' => true, 'data' => $teams]);
         } catch (Exception $e) {
             http_response_code(500);
@@ -39,8 +61,8 @@ class TeamController
 
     public function handleCreateTeam(): void
     {
-        $this->requireInstructor();
-        $name = $_POST['name'] ?? null;
+        $currentUserId = $this->requireAuth();
+        $name = trim($_POST['name'] ?? '');
         if (!$name) {
             header(Config::APP_JSON, true, 400);
             echo json_encode(['success' => false, 'error' => 'Team name is required.']);
@@ -49,6 +71,24 @@ class TeamController
 
         try {
             $id = $this->teamService->createTeam($name);
+
+            // If a student creates the team, automatically assign them as Product Owner
+            if (!$this->isInstructor()) {
+                $poRoleId = 3;
+                try {
+                    $roles = $this->teamService->listRoles();
+                    foreach ($roles as $r) {
+                        if ($r['name'] === 'Product Owner') {
+                            $poRoleId = (int)$r['id'];
+                            break;
+                        }
+                    }
+                } catch (Exception $e) {
+                    // fallback to 3
+                }
+                $this->teamService->assignUserToTeam($id, $currentUserId, $poRoleId);
+            }
+
             header(Config::APP_JSON);
             echo json_encode(['success' => true, 'team_id' => $id]);
         } catch (Exception $e) {
@@ -59,13 +99,19 @@ class TeamController
 
     public function handleUpdateTeam(): void
     {
-        $this->requireInstructor();
+        $currentUserId = $this->requireAuth();
         $teamId = (int)($_POST['team_id'] ?? 0);
-        $name = $_POST['name'] ?? null;
+        $name = trim($_POST['name'] ?? '');
 
         if (!$teamId || !$name) {
             header(Config::APP_JSON, true, 400);
             echo json_encode(['success' => false, 'error' => 'Team ID and new name are required.']);
+            return;
+        }
+
+        if (!$this->isTeamMember($teamId, $currentUserId)) {
+            header(Config::APP_JSON, true, 403);
+            echo json_encode(['success' => false, 'error' => 'Unauthorized. You can only update your own team.']);
             return;
         }
 
@@ -86,7 +132,7 @@ class TeamController
 
     public function handleListRoles(): void
     {
-        $this->requireInstructor();
+        $this->requireAuth();
         header(Config::APP_JSON);
         try {
             $roles = $this->teamService->listRoles();
@@ -99,15 +145,21 @@ class TeamController
 
     public function handleAssignUser(): void
     {
-        $this->requireInstructor();
+        $currentUserId = $this->requireAuth();
         $teamId = (int)($_POST['team_id'] ?? 0);
         $userId = (int)($_POST['user_id'] ?? 0);
-        $username = $_POST['username'] ?? '';
+        $username = trim($_POST['username'] ?? '');
         $roleId = (int)($_POST['role_id'] ?? 0);
 
         if (!$teamId || (!$userId && !$username) || !$roleId) {
             header(Config::APP_JSON, true, 400);
             echo json_encode(['success' => false, 'error' => 'Team ID, User ID or Username, and Role ID are required.']);
+            return;
+        }
+
+        if (!$this->isTeamMember($teamId, $currentUserId)) {
+            header(Config::APP_JSON, true, 403);
+            echo json_encode(['success' => false, 'error' => 'Unauthorized. You can only assign members to your own team.']);
             return;
         }
 
@@ -141,12 +193,18 @@ class TeamController
 
     public function handleListTeamUsers(): void
     {
-        $this->requireInstructor();
+        $currentUserId = $this->requireAuth();
         $teamId = (int)($_GET['team_id'] ?? 0);
 
         if (!$teamId) {
             header(Config::APP_JSON, true, 400);
             echo json_encode(['success' => false, 'error' => 'Team ID is required.']);
+            return;
+        }
+
+        if (!$this->isTeamMember($teamId, $currentUserId)) {
+            header(Config::APP_JSON, true, 403);
+            echo json_encode(['success' => false, 'error' => 'Unauthorized. You can only view members of your own team.']);
             return;
         }
 
@@ -162,13 +220,20 @@ class TeamController
 
     public function handleRemoveUser(): void
     {
-        $this->requireInstructor();
+        $currentUserId = $this->requireAuth();
         $teamId = (int)($_POST['team_id'] ?? 0);
         $userId = (int)($_POST['user_id'] ?? 0);
 
         if (!$teamId || !$userId) {
             header(Config::APP_JSON, true, 400);
             echo json_encode(['success' => false, 'error' => 'Team ID and User ID are required.']);
+            return;
+        }
+
+        // Allow if instructor, if user is removing themselves, or if user is a member of the team
+        if (!$this->isTeamMember($teamId, $currentUserId)) {
+            header(Config::APP_JSON, true, 403);
+            echo json_encode(['success' => false, 'error' => 'Unauthorized. You can only remove members from your own team.']);
             return;
         }
 
@@ -184,7 +249,7 @@ class TeamController
 
     public function handleUpdateUserRole(): void
     {
-        $this->requireInstructor();
+        $currentUserId = $this->requireAuth();
         $teamId = (int)($_POST['team_id'] ?? 0);
         $userId = (int)($_POST['user_id'] ?? 0);
         $roleId = (int)($_POST['role_id'] ?? 0);
@@ -192,6 +257,12 @@ class TeamController
         if (!$teamId || !$userId || !$roleId) {
             header(Config::APP_JSON, true, 400);
             echo json_encode(['success' => false, 'error' => 'Team ID, User ID, and Role ID are required.']);
+            return;
+        }
+
+        if (!$this->isTeamMember($teamId, $currentUserId)) {
+            header(Config::APP_JSON, true, 403);
+            echo json_encode(['success' => false, 'error' => 'Unauthorized. You can only update roles in your own team.']);
             return;
         }
 

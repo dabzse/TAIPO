@@ -41,7 +41,11 @@ class ProjectService
             $stmt->execute([':user_id' => $userId]);
         }
 
-        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+        $projects = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        foreach ($projects as &$p) {
+            $p['team_display_name'] = TeamService::getDisplayName($p['team_name'] ?? null);
+        }
+        return $projects;
     }
 
     public function getProjectMetrics(): array
@@ -84,6 +88,15 @@ class ProjectService
         $prefix = Config::getTablePrefix();
         $stmt = $this->pdo->prepare("UPDATE {$prefix}projects SET team_id = :team_id WHERE id = :id");
         $stmt->execute([':team_id' => $teamId, ':id' => $projectId]);
+    }
+
+    public function getProjectById(int $id): ?array
+    {
+        $prefix = Config::getTablePrefix();
+        $stmt = $this->pdo->prepare("SELECT id, name, team_id, user_id, is_active FROM {$prefix}projects WHERE id = :id");
+        $stmt->execute([':id' => $id]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        return $row ?: null;
     }
 
     public function updateProject(int $id, string $newName): void

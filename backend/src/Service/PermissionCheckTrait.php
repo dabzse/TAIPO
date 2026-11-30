@@ -28,13 +28,10 @@ trait PermissionCheckTrait
 
         if (!$isInstructor) {
             $projectName = $this->resolveProjectFromRequest();
+            $role = $this->resolveRoleForAction($action, $userId, $projectName);
 
-            if (!empty($projectName)) {
-                $role = $this->resolveUserRole($userId, $projectName);
-
-                if (!RolePermissions::isAllowed($role, $action)) {
-                    $denyReason = 'You do not have permission to perform this action.';
-                }
+            if ($role !== null && !RolePermissions::isAllowed($role, $action)) {
+                $denyReason = 'You do not have permission to perform this action.';
             }
 
             if ($denyReason === null) {
@@ -48,6 +45,21 @@ trait PermissionCheckTrait
         }
 
         return $denyReason === null;
+    }
+
+    private function resolveRoleForAction(string $action, int $userId, ?string $projectName): ?string
+    {
+        $role = null;
+        if (in_array($action, ['create_project', 'generate_project_tasks', 'create_project_from_spec'], true)) {
+            $teamId = filter_var($_POST['team_id'] ?? null, FILTER_VALIDATE_INT) ?: null;
+            $role = $teamId
+                ? ($this->teamService->getUserRoleInTeam($userId, $teamId) ?? RolePermissions::ROLE_STUDENT)
+                : RolePermissions::ROLE_PRODUCT_OWNER;
+        } elseif (!empty($projectName)) {
+            $role = $this->resolveUserRole($userId, $projectName);
+        }
+
+        return $role;
     }
 
     /**
@@ -90,12 +102,17 @@ trait PermissionCheckTrait
         $taskId = filter_var($_POST['task_id'] ?? $_GET['task_id'] ?? null, FILTER_VALIDATE_INT);
         if ($taskId) {
             $task = $this->taskService->getTaskById($taskId);
-            if ($task) {
-                return $task['project_name'];
-            }
+            $projectName = $task['project_name'] ?? '';
         }
 
-        return null;
+        // Resolve from project id if available
+        $projectId = filter_var($_POST['id'] ?? $_GET['id'] ?? null, FILTER_VALIDATE_INT);
+        if (empty($projectName) && $projectId && isset($this->projectService)) {
+            $project = $this->projectService->getProjectById($projectId);
+            $projectName = $project['name'] ?? '';
+        }
+
+        return !empty($projectName) ? $projectName : null;
     }
 
     /**

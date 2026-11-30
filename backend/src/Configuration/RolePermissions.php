@@ -14,14 +14,14 @@ class RolePermissions
      */
     private const ACTION_ROLES = [
         // Instructor-only
-        'delete_project' => [self::ROLE_INSTRUCTOR],
-        'toggle_project_activity' => [self::ROLE_INSTRUCTOR],
-        'set_project_team' => [self::ROLE_INSTRUCTOR],
         'save_setting' => [self::ROLE_INSTRUCTOR],
         'export_backup' => [self::ROLE_INSTRUCTOR],
         'import_backup' => [self::ROLE_INSTRUCTOR],
 
         // PO + Instructor
+        'delete_project' => [self::ROLE_INSTRUCTOR, self::ROLE_PRODUCT_OWNER],
+        'toggle_project_activity' => [self::ROLE_INSTRUCTOR, self::ROLE_PRODUCT_OWNER],
+        'set_project_team' => [self::ROLE_INSTRUCTOR, self::ROLE_PRODUCT_OWNER],
         'add_task' => [self::ROLE_INSTRUCTOR, self::ROLE_PRODUCT_OWNER],
         'delete_task' => [self::ROLE_INSTRUCTOR, self::ROLE_PRODUCT_OWNER],
         'toggle_importance' => [self::ROLE_INSTRUCTOR, self::ROLE_PRODUCT_OWNER],

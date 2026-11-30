@@ -17,10 +17,44 @@ class TeamService
         $this->prefix = Config::getTablePrefix();
     }
 
+    public static function getDisplayName(?string $name): string
+    {
+        if ($name === null || $name === '') {
+            return '';
+        }
+        return (string)preg_replace('/\s*#\d+$/', '', $name);
+    }
+
+    public function resolveUniqueTeamName(string $name, ?int $excludeTeamId = null): string
+    {
+        $cleanName = self::getDisplayName(trim($name));
+        $candidate = $cleanName;
+        $counter = 2;
+
+        while (true) {
+            $sql = "SELECT id FROM {$this->prefix}teams WHERE name = :name";
+            $params = [':name' => $candidate];
+            if ($excludeTeamId !== null) {
+                $sql .= " AND id != :exclude_id";
+                $params[':exclude_id'] = $excludeTeamId;
+            }
+            $stmt = $this->pdo->prepare($sql);
+            $stmt->execute($params);
+            if (!$stmt->fetch()) {
+                break;
+            }
+            $candidate = "{$cleanName} #{$counter}";
+            $counter++;
+        }
+
+        return $candidate;
+    }
+
     public function createTeam(string $name): int
     {
+        $uniqueName = $this->resolveUniqueTeamName($name);
         $stmt = $this->pdo->prepare("INSERT INTO {$this->prefix}teams (name) VALUES (:name)");
-        $stmt->execute([':name' => $name]);
+        $stmt->execute([':name' => $uniqueName]);
         return (int)$this->pdo->lastInsertId();
     }
 
@@ -34,13 +68,18 @@ class TeamService
             ORDER BY name ASC
         ");
         $stmt->execute();
-        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+        $teams = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        foreach ($teams as &$team) {
+            $team['display_name'] = self::getDisplayName($team['name']);
+        }
+        return $teams;
     }
 
     public function updateTeam(int $teamId, string $name, array $settings = []): void
     {
+        $uniqueName = $this->resolveUniqueTeamName($name, $teamId);
         $updates = ["name = :name"];
-        $params = [':name' => $name, ':id' => $teamId];
+        $params = [':name' => $uniqueName, ':id' => $teamId];
 
         $allowedSettings = ['sim_min_feedback_sec', 'sim_max_feedback_sec', 'sim_min_cr_sec', 'sim_max_cr_sec'];
         foreach ($allowedSettings as $key) {
@@ -129,7 +168,10 @@ class TeamService
     public function listUserTeams(int $userId): array
     {
         $stmt = $this->pdo->prepare("
-            SELECT t.id, t.name, tu.role_id, r.name as role_name
+            SELECT t.id, t.name, t.created_at,
+                   t.sim_min_feedback_sec, t.sim_max_feedback_sec,
+                   t.sim_min_cr_sec, t.sim_max_cr_sec,
+                   tu.role_id, r.name as role_name
             FROM {$this->prefix}teams t
             JOIN {$this->prefix}team_users tu ON t.id = tu.team_id
             JOIN {$this->prefix}roles r ON tu.role_id = r.id
@@ -137,7 +179,24 @@ class TeamService
             ORDER BY t.name ASC
         ");
         $stmt->execute([':user_id' => $userId]);
-        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+        $teams = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        foreach ($teams as &$team) {
+            $team['display_name'] = self::getDisplayName($team['name']);
+        }
+        return $teams;
+    }
+
+    public function getUserRoleInTeam(int $userId, int $teamId): ?string
+    {
+        $stmt = $this->pdo->prepare("
+            SELECT r.name
+            FROM {$this->prefix}team_users tu
+            JOIN {$this->prefix}roles r ON tu.role_id = r.id
+            WHERE tu.user_id = :user_id AND tu.team_id = :team_id
+        ");
+        $stmt->execute([':user_id' => $userId, ':team_id' => $teamId]);
+        $role = $stmt->fetchColumn();
+        return $role !== false ? (string)$role : null;
     }
 
     /**

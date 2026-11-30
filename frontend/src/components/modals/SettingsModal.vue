@@ -915,7 +915,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
     (e: 'close'): void;
-    (e: 'show-notification', message: string, type?: string): void;
+    (e: 'show-notification', message: string, type?: 'info' | 'success' | 'warning' | 'error'): void;
     (e: 'password-changed'): void;
 }>();
 
@@ -1144,19 +1144,19 @@ const triggerFileInput = () => {
     fileInputRef.value?.click();
 };
 
-const handleFileInputChange = (e: Event) => {
+const handleFileInputChange = async (e: Event) => {
     const target = e.target as HTMLInputElement;
     const files = target.files;
     if (files && files.length > 0) {
-        processFile(files[0]);
+        await processFile(files[0]);
     }
 };
 
-const handleFileDrop = (e: DragEvent) => {
+const handleFileDrop = async (e: DragEvent) => {
     isDragging.value = false;
     const files = e.dataTransfer?.files;
     if (files && files.length > 0) {
-        processFile(files[0]);
+        await processFile(files[0]);
     }
 };
 
@@ -1653,7 +1653,7 @@ watch(() => props.isOpen, (newVal) => {
             activeTab.value = 'password';
         }
         syncFromSessionStorage();
-        fetchStatus();
+        void fetchStatus();
     } else {
         currentPassword.value = '';
         newPassword.value = '';

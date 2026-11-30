@@ -43,6 +43,26 @@
                             >
                         </div>
 
+                        <div v-if="userTeams.length > 0" class="form-control w-full">
+                            <label class="label font-bold text-xs" for="projectTeamSelect">
+                                <span class="label-text">Assign to Team</span>
+                            </label>
+                            <select
+                                id="projectTeamSelect"
+                                v-model="selectedTeamId"
+                                class="select select-sm select-bordered w-full text-xs"
+                            >
+                                <option :value="null">-- Personal / No Team --</option>
+                                <option
+                                    v-for="team in userTeams"
+                                    :key="team.id"
+                                    :value="team.id"
+                                >
+                                    {{ team.name }} ({{ team.role_name }})
+                                </option>
+                            </select>
+                        </div>
+
                         <div class="form-control w-full">
                             <div class="flex justify-between items-center mb-1">
                                 <label class="label font-bold p-0 text-xs" for="promptInput">AI Prompt</label>
@@ -145,7 +165,7 @@
                                 :key="proj.name"
                                 :value="proj"
                             >
-                                {{ proj.name }}
+                                {{ proj.name }}{{ proj.team_name ? ' [' + proj.team_name + ']' : '' }}
                             </option>
                         </select>
                         <button
@@ -222,6 +242,24 @@
                             class="input input-sm input-bordered w-full mb-4 text-xs"
                             placeholder="New Name"
                         >
+
+                        <div v-if="userTeams.length > 0" class="form-control mb-4">
+                            <label class="label text-xs font-semibold" for="settings-team-select">Assigned Team</label>
+                            <select
+                                id="settings-team-select"
+                                v-model="settingsTeamId"
+                                class="select select-sm select-bordered w-full text-xs"
+                            >
+                                <option :value="null">-- Personal / No Team --</option>
+                                <option
+                                    v-for="team in userTeams"
+                                    :key="team.id"
+                                    :value="team.id"
+                                >
+                                    {{ team.name }} ({{ team.role_name }})
+                                </option>
+                            </select>
+                        </div>
 
                         <div class="form-control mb-4">
                             <label class="label cursor-pointer justify-start gap-4">
@@ -323,6 +361,8 @@ interface ProjectItem {
     id: number | null;
     name: string;
     is_active?: number | boolean;
+    team_id?: number | null;
+    team_name?: string | null;
 }
 
 const props = withDefaults(
@@ -358,6 +398,31 @@ const projectLoadError = ref<string | null>(null);
 const isRenameModalOpen = ref(false);
 const renameName = ref('');
 
+// Team state
+const userTeams = ref<any[]>([]);
+const selectedTeamId = ref<number | null>(null);
+const settingsTeamId = ref<number | null>(null);
+
+const fetchUserTeams = async () => {
+    try {
+        const res: any = await api.listUserTeams();
+        if (res.success && Array.isArray(res.data)) {
+            userTeams.value = res.data;
+            if (userTeams.value.length === 1 && selectedTeamId.value === null) {
+                selectedTeamId.value = userTeams.value[0].id;
+            }
+        }
+    } catch (e) {
+        console.warn('Could not load user teams', e);
+    }
+};
+
+watch(drawerOpen, (newVal) => {
+    if (newVal) {
+        void fetchUserTeams();
+    }
+});
+
 // Alert State
 const isAlertOpen = ref(false);
 const alertTitle = ref('Notification');
@@ -376,7 +441,7 @@ const supportedLanguages = ref<string[]>([]);
 const languagePrompts = ref<Record<string, string>>({});
 
 watch(() => props.activeProjectName, (newVal) => {
-    if (newVal && (!selectedProject.value || selectedProject.value.name !== newVal)) {
+    if (newVal && selectedProject.value?.name !== newVal) {
         const found = projects.value.find((p) => p.name === newVal);
         if (found) {
             selectedProject.value = found;
@@ -411,7 +476,7 @@ const handleFileUpload = async (event: any) => {
         if (!text.trim()) return;
 
         loading.value = true;
-        const res = await api.createProjectFromSpec(text, null);
+        const res = await api.createProjectFromSpec(text, selectedTeamId.value);
         if (res.success) {
             await fetchProjects();
             if (res.projectName) {
@@ -432,7 +497,7 @@ const handleGenerate = async () => {
     if (!projectName.value || !prompt.value) return;
     loading.value = true;
     try {
-        await api.generateTasks(projectName.value, prompt.value, null);
+        await api.generateTasks(projectName.value, prompt.value, selectedTeamId.value);
         await fetchProjects();
         selectProjectByName(projectName.value);
         drawerOpen.value = false;
@@ -450,7 +515,7 @@ const handleCreateEmpty = async () => {
     if (!projectName.value) return;
     loading.value = true;
     try {
-        await api.createProject(projectName.value, null);
+        await api.createProject(projectName.value, selectedTeamId.value);
         await fetchProjects();
         selectProjectByName(projectName.value);
         drawerOpen.value = false;
@@ -464,6 +529,8 @@ const handleCreateEmpty = async () => {
 const openRenameModal = async () => {
     if (selectedProject.value) {
         renameName.value = selectedProject.value.name;
+        settingsTeamId.value = selectedProject.value.team_id ?? null;
+        await fetchUserTeams();
         isRenameModalOpen.value = true;
     }
 };
@@ -471,16 +538,25 @@ const openRenameModal = async () => {
 const handleRename = async () => {
     if (!selectedProject.value || !renameName.value || !selectedProject.value.id) return;
     try {
-        await api.renameProject(selectedProject.value.id, renameName.value);
-        selectedProject.value.name = renameName.value;
-        const p = projects.value.find((item) => item.id === selectedProject.value?.id);
-        if (p) p.name = renameName.value;
+        if (renameName.value !== selectedProject.value.name) {
+            await api.renameProject(selectedProject.value.id, renameName.value);
+            selectedProject.value.name = renameName.value;
+            const p = projects.value.find((item) => item.id === selectedProject.value?.id);
+            if (p) p.name = renameName.value;
+            emit('project-selected', renameName.value);
+        }
+
+        if (settingsTeamId.value !== (selectedProject.value.team_id ?? null)) {
+            await api.setProjectTeam(selectedProject.value.id, settingsTeamId.value);
+            selectedProject.value.team_id = settingsTeamId.value;
+            const matchingTeam = userTeams.value.find(t => t.id === settingsTeamId.value);
+            selectedProject.value.team_name = matchingTeam ? matchingTeam.name : null;
+        }
 
         isRenameModalOpen.value = false;
-        emit('project-selected', renameName.value);
         await fetchProjects();
     } catch (e: any) {
-        showAlert('Rename Failed', e.response?.data?.error || e.message, true);
+        showAlert('Settings Update Failed', e.response?.data?.error || e.message, true);
     }
 };
 
@@ -493,7 +569,7 @@ const openDeleteConfirm = () => {
 };
 
 const handleDelete = async () => {
-    if (!selectedProject.value || !selectedProject.value.id) return;
+    if (!selectedProject.value?.id) return;
 
     if (deleteConfirmationText.value !== 'delete' && deleteConfirmationText.value !== selectedProject.value.name) {
         showAlert('Validation Required', "Please type 'delete' or the exact project name to confirm.", true);
@@ -513,7 +589,7 @@ const handleDelete = async () => {
 };
 
 const toggleActivity = async (event: any) => {
-    if (!selectedProject.value || !selectedProject.value.id) return;
+    if (!selectedProject.value?.id) return;
     const isActive = event.target.checked;
     try {
         await api.toggleProjectActivity(selectedProject.value.id, isActive);
@@ -608,7 +684,8 @@ const fetchProjects = async () => {
 onMounted(async () => {
     const [defaultsResult] = await Promise.allSettled([
         api.getProjectDefaults(),
-        fetchProjects()
+        fetchProjects(),
+        fetchUserTeams()
     ]);
 
     if (defaultsResult.status === 'fulfilled' && defaultsResult.value.success) {

@@ -645,6 +645,17 @@ class Application
             case 'set_project_team':
                 $id = (int)($_POST['id'] ?? 0);
                 $teamId = (int)($_POST['team_id'] ?? 0) ?: null;
+                $isInstructor = $_SESSION['is_instructor'] ?? false;
+                $userId = (int)($_SESSION['user_id'] ?? 0);
+                if (!$isInstructor && $teamId) {
+                    $teamRole = $this->teamService->getUserRoleInTeam($userId, $teamId);
+                    if ($teamRole !== RolePermissions::ROLE_PRODUCT_OWNER && $teamRole !== RolePermissions::ROLE_INSTRUCTOR) {
+                        http_response_code(403);
+                        header(Config::APP_JSON);
+                        echo json_encode(['success' => false, 'error' => 'You must be a Product Owner of the target team']);
+                        break;
+                    }
+                }
                 $this->projectService->setProjectTeam($id, $teamId);
                 header(Config::APP_JSON);
                 echo json_encode(['success' => true]);

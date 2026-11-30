@@ -28,6 +28,10 @@ class DatabaseConfig
                 'teams' => "CREATE TABLE IF NOT EXISTS teams (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     name VARCHAR(191) NOT NULL UNIQUE,
+                    sim_min_feedback_sec INTEGER DEFAULT NULL,
+                    sim_max_feedback_sec INTEGER DEFAULT NULL,
+                    sim_min_cr_sec INTEGER DEFAULT NULL,
+                    sim_max_cr_sec INTEGER DEFAULT NULL,
                     api_key_encrypted TEXT DEFAULT NULL,
                     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
                 )",
